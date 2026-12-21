@@ -7,6 +7,15 @@ import {
   scanTable,
 } from '../dynamodb'
 
+export interface TimelineEntry {
+  id: string
+  year: number
+  label?: string
+  title: string
+  description?: string
+  photos: string[]
+}
+
 export interface Team {
   id: string
   name: string
@@ -15,6 +24,7 @@ export interface Team {
   foundedYear: number
   location: string
   isActive: boolean
+  timeline?: TimelineEntry[]
   createdAt: string
   updatedAt: string
 }

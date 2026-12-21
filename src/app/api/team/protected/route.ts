@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getTeamInfo, updateTeam, createTeam } from '@/lib/db/teamModel'
 import { verifyToken } from '@/lib/auth'
+import { sanitizeTimeline } from '@/lib/timeline'
 
 async function authenticatedPUT(request: NextRequest) {
   try {
@@ -24,6 +25,16 @@ async function authenticatedPUT(request: NextRequest) {
     }
 
     const body = await request.json()
+    if ('timeline' in body) {
+      const timeline = sanitizeTimeline(body.timeline)
+      if (!timeline) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid timeline data' },
+          { status: 400 }
+        )
+      }
+      body.timeline = timeline
+    }
     console.log('PUT /api/team/protected - Body received:', body)
 
     let team = await getTeamInfo()

@@ -1,50 +1,41 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import Navbar from '@/components/Navbar'
+import PageHeader from '@/components/PageHeader'
 import MatchCommit from '@/components/MatchCommit'
-import TerminalCommand from '@/components/TerminalCommand'
+import YearSelect from '@/components/YearSelect'
 import { IMatch } from '@/models/Match'
+import { computeSeason, filterMatchesByYear, getAvailableYears, YearFilter } from '@/lib/playerStats'
+
+const PAGE_SIZE = 10
+
+const FILTER_OPTIONS = [
+  { value: 'all', command: '--all' },
+  { value: 'completed', command: '--completed' },
+  { value: 'scheduled', command: '--scheduled' },
+  { value: 'live', command: '--live' },
+]
 
 export default function MatchesPage() {
   const [matches, setMatches] = useState<IMatch[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<string>('all')
+  const [filter, setFilter] = useState('all')
+  const [year, setYear] = useState<YearFilter>('all')
   const [page, setPage] = useState(1)
-  const [totalPages, setTotalPages] = useState(1)
-
-  const filterOptions = [
-    { value: 'all', label: 'All Matches', command: '--all' },
-    { value: 'completed', label: 'Completed', command: '--completed' },
-    { value: 'scheduled', label: 'Upcoming', command: '--scheduled' },
-    { value: 'live', label: 'Live', command: '--live' }
-  ]
 
   useEffect(() => {
     fetchMatches()
-  }, [page, filter])
+  }, [])
 
   const fetchMatches = async () => {
     try {
       setLoading(true)
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: '10',
-        sort: 'date',
-        order: 'desc'
-      })
-      
-      if (filter !== 'all') {
-        params.append('status', filter)
-      }
-
-      const response = await fetch(`/api/matches?${params}`)
-      const data = await response.json()
-      
+      setError(null)
+      const data = await fetch('/api/matches').then((r) => r.json())
       if (data.success) {
         setMatches(data.data)
-        setTotalPages(data.pagination.pages)
       } else {
         setError('Failed to fetch matches')
       }
@@ -56,183 +47,147 @@ export default function MatchesPage() {
     }
   }
 
-  const getFilteredMatchesCount = () => {
-    return matches.length
-  }
+  const years = useMemo(() => getAvailableYears(matches), [matches])
+  const season = useMemo(() => computeSeason(matches, year), [matches, year])
 
-  const getStatsForFilter = () => {
-    if (filter === 'all') return matches.length
-    return matches.filter(match => match.status === filter).length
-  }
+  const filtered = useMemo(
+    () =>
+      filterMatchesByYear(matches, year)
+        .filter((m) => filter === 'all' || m.status === filter)
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [matches, year, filter]
+  )
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  const pageNumbers = Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+    return Math.max(1, Math.min(totalPages - 4, currentPage - 2)) + i
+  })
+
+  const buttonClass = (active: boolean) =>
+    `px-3 sm:px-4 py-2 rounded font-mono text-sm whitespace-nowrap border transition-all duration-300 ${
+      active
+        ? 'bg-neon-green text-cyber-dark border-neon-green'
+        : 'bg-cyber-darker border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
+    }`
 
   return (
     <div className="min-h-screen bg-cyber-dark text-cyber-light-gray">
       <Navbar />
 
-      {/* Header Section */}
-      <section className="py-16 bg-cyber-darker/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-12">
-            <h1 className="text-4xl md:text-6xl font-bold font-mono text-neon-green mb-4">
-              <span className="text-cyber-gray">// </span>MATCH_HISTORY
-            </h1>
-            <p className="text-xl text-cyber-gray font-mono">
-              git log --oneline --graph --all
-            </p>
-          </div>
+      <PageHeader
+        title="MATCH_HISTORY"
+        command={`git log ${FILTER_OPTIONS.find((f) => f.value === filter)?.command}${year === 'all' ? '' : ` --since=${year}-01-01 --until=${year}-12-31`}`}
+      />
 
-          {/* Terminal Command */}
-          <div className="max-w-4xl mx-auto mb-8">
-            <div className="code-block rounded-lg p-6">
-              <div className="flex items-center mb-4 pb-2 border-b border-neon-green/20">
-                <div className="flex space-x-2">
-                  <div className="w-3 h-3 bg-red-500 rounded-full"></div>
-                  <div className="w-3 h-3 bg-yellow-500 rounded-full"></div>
-                  <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                </div>
-                <span className="ml-4 text-sm text-cyber-gray font-mono">
-                  git-log — fc-coder@localhost
-                </span>
-              </div>
-              
-              <TerminalCommand
-                command={`git log ${filterOptions.find(f => f.value === filter)?.command || '--all'}`}
-                response={`✅ Fetching commit history...\n📊 Found ${matches.length} commits\n🎯 Displaying match history`}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Filters Section */}
-      <section className="py-8 bg-cyber-dark/50 border-y border-neon-green/20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0">
-            {/* Filter Buttons */}
-            <div className="flex flex-wrap items-center space-x-2">
-              <span className="text-sm font-mono text-cyber-gray mr-4">
-                <span className="text-neon-blue">filter:</span>
-              </span>
-              {filterOptions.map((option) => (
+      {/* Filters */}
+      <section className="py-6 bg-cyber-dark/50 border-y border-neon-green/20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+          <YearSelect
+            years={years}
+            value={year}
+            onChange={(y) => {
+              setYear(y)
+              setPage(1)
+            }}
+          />
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-mono text-neon-blue mr-1">filter:</span>
+              {FILTER_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   onClick={() => {
                     setFilter(option.value)
                     setPage(1)
                   }}
-                  className={`px-4 py-2 rounded font-mono text-sm transition-all duration-300 ${
-                    filter === option.value
-                      ? 'bg-neon-green text-cyber-dark border border-neon-green'
-                      : 'bg-cyber-darker border border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
-                  }`}
+                  className={`${buttonClass(filter === option.value)} !py-1.5`}
                 >
                   {option.command}
                 </button>
               ))}
             </div>
-
-            {/* Stats */}
-            <div className="text-sm font-mono text-cyber-gray">
-              <span className="text-neon-blue">matches:</span> {matches.length}
-              <span className="mx-2">/</span>
-              <span className="text-neon-green">page:</span> {page}/{totalPages}
+            <div className="text-sm font-mono text-cyber-gray flex flex-wrap gap-x-4">
+              <span>
+                <span className="text-neon-blue">matches:</span> {filtered.length}
+              </span>
+              {season.teamMatches > 0 && (
+                <span>
+                  <span className="text-neon-green">W{season.wins}</span>{' '}
+                  <span className="text-neon-orange">D{season.draws}</span>{' '}
+                  <span className="text-red-400">L{season.losses}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Matches Timeline */}
-      <section className="py-16">
+      {/* Timeline */}
+      <section className="py-10">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           {loading ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto">
-                <div className="font-mono text-cyber-gray">
-                  Loading match history<span className="animate-pulse">...</span>
-                </div>
-              </div>
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center font-mono text-cyber-gray">
+              Loading match history<span className="animate-pulse">...</span>
             </div>
           ) : error ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto border-red-500/50">
-                <div className="font-mono text-red-400 mb-4">
-                  Error: {error}
-                </div>
-                <button 
-                  onClick={fetchMatches}
-                  className="px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded font-mono hover:bg-red-500 hover:text-white transition-all duration-300"
-                >
-                  retry()
-                </button>
-              </div>
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center border-red-500/50">
+              <div className="font-mono text-red-400 mb-4">Error: {error}</div>
+              <button
+                onClick={fetchMatches}
+                className="px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded font-mono hover:bg-red-500 hover:text-white transition-all duration-300"
+              >
+                retry()
+              </button>
             </div>
-          ) : matches.length === 0 ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto">
-                <div className="font-mono text-cyber-gray">
-                  No matches found for the selected filter
-                </div>
-              </div>
+          ) : filtered.length === 0 ? (
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center font-mono text-cyber-gray">
+              No matches found for the selected filter
             </div>
           ) : (
-            <div className="space-y-0">
-              {/* Git-style timeline */}
-              <div className="bg-cyber-darker/20 rounded-lg border border-neon-green/20 overflow-hidden">
-                {matches.map((match, index) => (
-                  <div key={String(match.id)} className={`${index < matches.length - 1 ? 'border-b border-cyber-gray/20' : ''}`}>
-                    <MatchCommit match={match} />
-                  </div>
+            <>
+              <div className="bg-cyber-darker/20 rounded-lg border border-neon-green/20 overflow-hidden divide-y divide-cyber-gray/20">
+                {pageItems.map((match) => (
+                  <MatchCommit key={String(match.id)} match={match} />
                 ))}
               </div>
 
-              {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-center space-x-4 mt-8">
+                <div className="flex items-center justify-center gap-3 mt-8">
                   <button
-                    onClick={() => setPage(Math.max(1, page - 1))}
-                    disabled={page === 1}
-                    className={`px-4 py-2 rounded font-mono text-sm transition-all duration-300 ${
-                      page === 1
-                        ? 'bg-cyber-darker/50 text-cyber-gray cursor-not-allowed'
-                        : 'bg-cyber-darker border border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
-                    }`}
+                    onClick={() => setPage(Math.max(1, currentPage - 1))}
+                    disabled={currentPage === 1}
+                    className={`${buttonClass(false)} disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
                     ← prev
                   </button>
-
-                  <div className="flex items-center space-x-2">
-                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                      const pageNum = Math.max(1, Math.min(totalPages - 4, page - 2)) + i
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => setPage(pageNum)}
-                          className={`w-8 h-8 rounded font-mono text-sm transition-all duration-300 ${
-                            page === pageNum
-                              ? 'bg-neon-green text-cyber-dark'
-                              : 'bg-cyber-darker border border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      )
-                    })}
+                  <div className="flex items-center gap-2">
+                    {pageNumbers.map((n) => (
+                      <button
+                        key={n}
+                        onClick={() => setPage(n)}
+                        className={`w-9 h-9 rounded font-mono text-sm border transition-all duration-300 ${
+                          currentPage === n
+                            ? 'bg-neon-green text-cyber-dark border-neon-green'
+                            : 'bg-cyber-darker border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
                   </div>
-
                   <button
-                    onClick={() => setPage(Math.min(totalPages, page + 1))}
-                    disabled={page === totalPages}
-                    className={`px-4 py-2 rounded font-mono text-sm transition-all duration-300 ${
-                      page === totalPages
-                        ? 'bg-cyber-darker/50 text-cyber-gray cursor-not-allowed'
-                        : 'bg-cyber-darker border border-neon-green/30 text-cyber-light-gray hover:border-neon-green hover:text-neon-green'
-                    }`}
+                    onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+                    disabled={currentPage === totalPages}
+                    className={`${buttonClass(false)} disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
                     next →
                   </button>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       </section>

@@ -79,10 +79,9 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/login"
-                className="font-mono text-sm text-cyber-light-gray hover:text-neon-green transition-colors duration-300"
+                className="font-mono text-xs text-cyber-gray border border-cyber-gray/30 rounded px-2 py-1 hover:text-neon-green hover:border-neon-green transition-colors duration-300"
               >
-                <span className="text-cyber-gray mr-1">$</span>
-                ./login
+                admin
               </Link>
             )}
           </div>

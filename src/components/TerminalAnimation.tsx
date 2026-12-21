@@ -22,7 +22,7 @@ export default function TerminalAnimation() {
     },
     {
       command: './getTeamInfo.sh',
-      response: '{\n  "name": "FC Coder",\n  "founded": "2024",\n  "philosophy": "Code by day, score by night",\n  "members": "11+ developers",\n  "status": "ready_to_deploy"\n}'
+      response: '{\n  "name": "FC Coder",\n  "founded": "2019",\n  "philosophy": "Code by day, score by night",\n  "members": "11+ developers",\n  "status": "ready_to_deploy"\n}'
     }
   ]
 
@@ -35,7 +35,7 @@ export default function TerminalAnimation() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto code-block rounded-lg p-6 mb-12">
+    <div className="max-w-4xl mx-auto code-block rounded-lg p-4 sm:p-6 mb-8 min-h-[22rem] sm:min-h-[26rem] overflow-x-auto">
       <div className="flex items-center mb-4 pb-2 border-b border-neon-green/20">
         <div className="flex space-x-2">
           <div className="w-3 h-3 bg-red-500 rounded-full"></div>

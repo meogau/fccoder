@@ -7,149 +7,93 @@ interface MatchCommitProps {
   match: IMatch
 }
 
+type Result = 'WIN' | 'LOSS' | 'DRAW' | 'SCHEDULED' | 'LIVE' | 'CANCELLED'
+
+const STYLES: Record<Result, { text: string; dot: string; icon: string }> = {
+  WIN: { text: 'text-neon-green', dot: 'bg-neon-green', icon: '✅' },
+  LOSS: { text: 'text-red-400', dot: 'bg-red-400', icon: '❌' },
+  DRAW: { text: 'text-neon-orange', dot: 'bg-neon-orange', icon: '⚖' },
+  LIVE: { text: 'text-neon-blue animate-pulse', dot: 'bg-neon-blue', icon: '🔴' },
+  SCHEDULED: { text: 'text-cyber-gray', dot: 'bg-cyber-gray', icon: '📅' },
+  CANCELLED: { text: 'text-red-400', dot: 'bg-red-400', icon: '🚫' },
+}
+
 export default function MatchCommit({ match }: MatchCommitProps) {
-  const getMatchResult = () => {
+  const getResult = (): Result => {
     if (match.status === 'scheduled') return 'SCHEDULED'
     if (match.status === 'live') return 'LIVE'
     if (match.status === 'cancelled') return 'CANCELLED'
-    
     if (match.goalsFor > match.goalsAgainst) return 'WIN'
     if (match.goalsFor < match.goalsAgainst) return 'LOSS'
     return 'DRAW'
   }
 
-  const getResultColor = () => {
-    const result = getMatchResult()
-    switch (result) {
-      case 'WIN': return 'text-neon-green'
-      case 'LOSS': return 'text-red-400'
-      case 'DRAW': return 'text-neon-orange'
-      case 'LIVE': return 'text-neon-blue animate-pulse'
-      case 'SCHEDULED': return 'text-cyber-gray'
-      case 'CANCELLED': return 'text-red-400'
-      default: return 'text-cyber-gray'
-    }
-  }
-
-  const getResultIcon = () => {
-    const result = getMatchResult()
-    switch (result) {
-      case 'WIN': return '✅'
-      case 'LOSS': return '❌'
-      case 'DRAW': return '⚖️'
-      case 'LIVE': return '🔴'
-      case 'SCHEDULED': return '📅'
-      case 'CANCELLED': return '🚫'
-      default: return '⚽'
-    }
-  }
-
-  const generateCommitHash = () => {
-    return String(match.id).substring(0, 8)
-  }
-
-  const formatMatchScore = () => {
-    if (match.status === 'scheduled') {
-      return `vs ${match.opponent}`
-    }
-    if (match.status === 'cancelled') {
-      return `vs ${match.opponent} (cancelled)`
-    }
-    return `${match.goalsFor}-${match.goalsAgainst} vs ${match.opponent}`
-  }
+  const result = getResult()
+  const style = STYLES[result]
+  const showScore = match.status === 'completed' || match.status === 'live'
+  const date = new Date(match.date)
+  const goals = (match.playerStats || []).reduce((sum, p) => sum + p.goals, 0)
+  const assists = (match.playerStats || []).reduce((sum, p) => sum + p.assists, 0)
 
   const getCommitMessage = () => {
-    const result = getMatchResult()
-    const score = formatMatchScore()
-    
     switch (result) {
-      case 'WIN':
-        return `Deployed a ${score} victory`
-      case 'LOSS':
-        return `Refactoring needed after a ${score} result`
-      case 'DRAW':
-        return `Merged a ${score} draw`
-      case 'LIVE':
-        return `Currently debugging live match vs ${match.opponent}`
-      case 'SCHEDULED':
-        return `Scheduled deployment: ${score}`
-      case 'CANCELLED':
-        return `Rollback: ${score}`
-      default:
-        return `Match vs ${match.opponent}`
+      case 'WIN': return 'Deployed a victory'
+      case 'LOSS': return 'Refactoring needed after this result'
+      case 'DRAW': return 'Merged with a draw'
+      case 'LIVE': return 'Currently debugging live'
+      case 'SCHEDULED': return 'Scheduled deployment'
+      case 'CANCELLED': return 'Rollback: match cancelled'
     }
-  }
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString)
-    const now = new Date()
-    const diffMs = now.getTime() - date.getTime()
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    const diffDays = Math.floor(diffHours / 24)
-
-    if (diffHours < 1) return 'just now'
-    if (diffHours < 24) return `${diffHours} hours ago`
-    if (diffDays < 7) return `${diffDays} days ago`
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`
-    return date.toLocaleDateString()
   }
 
   return (
-    <Link href={`/matches/${match.id}`} className="block hover:bg-cyber-darker/30 transition-colors duration-200 rounded p-4">
-      <div className="flex items-start space-x-4">
-        {/* Commit Icon and Line */}
-        <div className="flex flex-col items-center">
-          <div className={`w-3 h-3 rounded-full border-2 ${getResultColor()} bg-current`}></div>
-          <div className="w-0.5 h-8 bg-cyber-gray/30 mt-2"></div>
+    <Link href={`/matches/${match.id}`} className="block hover:bg-cyber-darker/40 transition-colors duration-200 p-4 sm:p-5">
+      <div className="flex items-center gap-4">
+        {/* Result marker */}
+        <div className="hidden sm:flex flex-col items-center w-6">
+          <span className={`w-3 h-3 rounded-full ${style.dot}`} />
         </div>
 
-        {/* Commit Content */}
+        {/* Main info */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center space-x-3 mb-2">
-            <span className="text-lg">{getResultIcon()}</span>
-            <span className={`font-mono text-sm font-bold px-2 py-1 rounded ${getResultColor()} bg-current/20`}>
-              [{getMatchResult()}]
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs">
+            <span className={`font-bold px-2 py-0.5 rounded border border-current/40 ${style.text}`}>
+              {style.icon} {result}
             </span>
-            <span className="font-mono text-sm text-cyber-gray">
-              commit {generateCommitHash()}:
-            </span>
+            <span className="text-cyber-gray">commit {String(match.id).substring(0, 8)}</span>
           </div>
-
-          <h3 className="text-cyber-light-gray font-mono text-base mb-2 hover:text-neon-green transition-colors duration-200">
-            {getCommitMessage()}
+          <h3 className="mt-2 font-mono text-base sm:text-lg text-cyber-light-gray truncate">
+            vs <span className="text-neon-green font-bold">{match.opponent}</span>
           </h3>
-
-          <div className="flex flex-wrap items-center space-x-4 text-sm text-cyber-gray font-mono">
-            <span>{formatDate(match.date.toString())}</span>
-            <span>{match.isHome ? '🏠 Home' : '✈️ Away'}</span>
-            <span>📍 {match.venue}</span>
-            {match.attendance && (
-              <span>👥 {match.attendance.toLocaleString()}</span>
+          <p className="mt-0.5 text-xs font-mono text-cyber-gray italic">{getCommitMessage()}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-cyber-gray">
+            <span>{match.isHome ? '🏠 Home' : '✈ Away'}</span>
+            <span className="truncate max-w-full">📍 {match.venue}</span>
+            {match.status === 'completed' && match.playerStats?.length > 0 && (
+              <span>
+                👥 {match.playerStats.length}
+                {goals > 0 && <span className="ml-2">⚽ {goals}</span>}
+                {assists > 0 && <span className="ml-2">🎯 {assists}</span>}
+              </span>
             )}
           </div>
-
-          {/* Match Stats for completed matches */}
-          {match.status === 'completed' && match.playerStats.length > 0 && (
-            <div className="mt-3 text-xs font-mono text-cyber-gray">
-              <span className="text-neon-blue">stats:</span> {match.playerStats.length} players featured
-              {match.playerStats.filter(p => p.goals > 0).length > 0 && (
-                <span className="ml-2">
-                  ⚽ {match.playerStats.reduce((sum, p) => sum + p.goals, 0)} goals
-                </span>
-              )}
-              {match.playerStats.filter(p => p.assists > 0).length > 0 && (
-                <span className="ml-2">
-                  🎯 {match.playerStats.reduce((sum, p) => sum + p.assists, 0)} assists
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
-        {/* Match Date */}
-        <div className="text-right text-xs font-mono text-cyber-gray">
-          <div>{new Date(match.date).toLocaleDateString()}</div>
-          <div>{new Date(match.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+        {/* Score + date */}
+        <div className="text-right shrink-0">
+          {showScore ? (
+            <div className={`font-mono text-2xl sm:text-3xl font-bold tabular-nums ${style.text}`}>
+              {match.goalsFor}
+              <span className="text-cyber-gray mx-1">-</span>
+              {match.goalsAgainst}
+            </div>
+          ) : (
+            <div className="font-mono text-lg text-cyber-gray">vs</div>
+          )}
+          <div className="mt-1 text-xs font-mono text-cyber-gray">{date.toLocaleDateString('en-GB')}</div>
+          <div className="text-xs font-mono text-cyber-gray">
+            {date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+          </div>
         </div>
       </div>
     </Link>

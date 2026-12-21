@@ -40,7 +40,9 @@ export default function TerminalCommand({
   }, [displayedCommand, command, delay, commandComplete])
 
   useEffect(() => {
-    if (showResponse && response && displayedResponse.length < response.length) {
+    if (showResponse && !response) {
+      onComplete?.()
+    } else if (showResponse && response && displayedResponse.length < response.length) {
       const timeout = setTimeout(() => {
         setDisplayedResponse(response.slice(0, displayedResponse.length + 1))
       }, delay / 2)

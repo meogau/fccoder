@@ -1,283 +1,263 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import Navbar from '@/components/Navbar'
+import PageHeader from '@/components/PageHeader'
 import PlayerCard from '@/components/PlayerCard'
-import TerminalCommand from '@/components/TerminalCommand'
+import YearSelect from '@/components/YearSelect'
 import { IPlayer } from '@/models/Player'
+import { IMatch } from '@/models/Match'
+import { computeSeason, getAvailableYears, EMPTY_STATS, PlayerSeasonStats, YearFilter } from '@/lib/playerStats'
+
+type SortKey = 'default' | 'shirtNumber' | 'contributions' | 'goals' | 'assists' | 'matches'
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'default', label: '' },
+  { value: 'shirtNumber', label: 'Shirt number' },
+  { value: 'contributions', label: 'Goals + assists' },
+  { value: 'goals', label: 'Goals' },
+  { value: 'assists', label: 'Assists' },
+  { value: 'matches', label: 'Matches played' },
+]
+
+const ROLE_ORDER: Record<string, number> = { captain: 0, 'vice-captain': 1, member: 2 }
+
+const inputClass =
+  'w-full px-3 py-2 bg-cyber-darker border border-neon-green/30 rounded font-mono text-sm text-cyber-light-gray focus:border-neon-green focus:outline-none'
 
 export default function PlayersPage() {
   const [players, setPlayers] = useState<IPlayer[]>([])
+  const [matches, setMatches] = useState<IMatch[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filterPosition, setFilterPosition] = useState<string>('')
-  const [filterDevRole, setFilterDevRole] = useState<string>('')
-  const [searchTerm, setSearchTerm] = useState('')
-  const [sortBy, setSortBy] = useState<string>('shirtNumber')
-
-  const positions = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward']
-  const devRoles = [
-    'Frontend Engineer', 'Backend Engineer', 'Full-stack Developer',
-    'DevOps Engineer', 'UI/UX Designer', 'Mobile Developer', 'Data Engineer',
-    'QA Engineer', 'Project Manager', 'Tech Lead', 'Software Architect', 'AI Engineer'
-  ]
+  const [year, setYear] = useState<YearFilter>('all')
+      const [searchTerm, setSearchTerm] = useState('')
+  const [sortBy, setSortBy] = useState<SortKey>('default')
+  const [onlyPlayed, setOnlyPlayed] = useState(false)
 
   useEffect(() => {
-    fetchPlayers()
+    fetchData()
   }, [])
 
-  const fetchPlayers = async () => {
+  const fetchData = async () => {
     try {
       setLoading(true)
-      const response = await fetch('/api/players?isActive=true')
-      const data = await response.json()
-      
-      if (data.success) {
-        // Sort by team role (captain -> member -> vice-captain), then by shirt number
-        const sortedPlayers = data.data.sort((a: IPlayer, b: IPlayer) => {
-          const roleOrder = { captain: 0, member: 1, 'vice-captain': 2 }
-          const aRole = (a.teamRole as keyof typeof roleOrder) || 'member'
-          const bRole = (b.teamRole as keyof typeof roleOrder) || 'member'
-          
-          if (roleOrder[aRole] !== roleOrder[bRole]) {
-            return roleOrder[aRole] - roleOrder[bRole]
-          }
-          return a.shirtNumber - b.shirtNumber
-        })
-        setPlayers(sortedPlayers)
+      setError(null)
+      const [playersRes, matchesRes] = await Promise.all([
+        fetch('/api/players?isActive=true').then((r) => r.json()),
+        fetch('/api/matches').then((r) => r.json()),
+      ])
+      if (playersRes.success && matchesRes.success) {
+        setPlayers(playersRes.data)
+        setMatches(matchesRes.data)
       } else {
-        setError('Failed to fetch players')
+        setError('Failed to fetch squad data')
       }
     } catch (err) {
       setError('Network error occurred')
-      console.error('Error fetching players:', err)
+      console.error('Error fetching squad data:', err)
     } finally {
       setLoading(false)
     }
   }
 
-  const filteredPlayers = players.filter(player => {
-    const matchesSearch = player.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         player.devRole.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesPosition = !filterPosition || player.position === filterPosition
-    const matchesDevRole = !filterDevRole || player.devRole === filterDevRole
-    
-    return matchesSearch && matchesPosition && matchesDevRole
-  })
+  const years = useMemo(() => getAvailableYears(matches), [matches])
+  const season = useMemo(() => computeSeason(matches, year), [matches, year])
+  const periodLabel = year === 'all' ? 'All time' : `Season ${year}`
 
-  const sortedPlayers = [...filteredPlayers].sort((a, b) => {
-    // Determine sort order based on sortBy selection
-    let aValue: any
-    let bValue: any
-    let order: 'asc' | 'desc' = 'asc'
+  const statsOf = (player: IPlayer): PlayerSeasonStats => season.stats[player.id] || EMPTY_STATS
 
-    switch (sortBy) {
-      case 'shirtNumber':
-        aValue = a.shirtNumber
-        bValue = b.shirtNumber
-        order = 'asc' // Shirt number: ascending (small to large)
-        break
-      case 'goals':
-        aValue = a.goals
-        bValue = b.goals
-        order = 'desc' // Goals: descending (large to small)
-        break
-      case 'assists':
-        aValue = a.assists
-        bValue = b.assists
-        order = 'desc' // Assists: descending (large to small)
-        break
-      default:
-        aValue = a.shirtNumber
-        bValue = b.shirtNumber
-        order = 'asc'
-    }
+  const visiblePlayers = useMemo(() => {
+    const term = searchTerm.toLowerCase()
+    const filtered = players.filter((player) => {
+      const matchesSearch =
+        player.name.toLowerCase().includes(term) || player.devRole.toLowerCase().includes(term)
+      const hasPlayed = !onlyPlayed || (season.stats[player.id]?.matches || 0) > 0
+      return matchesSearch && hasPlayed
+    })
 
-    if (order === 'asc') {
-      return aValue < bValue ? -1 : aValue > bValue ? 1 : 0
-    } else {
-      return aValue > bValue ? -1 : aValue < bValue ? 1 : 0
-    }
-  })
+    return filtered.sort((a, b) => {
+      if (sortBy === 'default') {
+        return (
+          (ROLE_ORDER[a.teamRole] ?? ROLE_ORDER.member) - (ROLE_ORDER[b.teamRole] ?? ROLE_ORDER.member) ||
+          a.shirtNumber - b.shirtNumber
+        )
+      }
+      if (sortBy === 'shirtNumber') return a.shirtNumber - b.shirtNumber
+      const sa = season.stats[a.id] || EMPTY_STATS
+      const sb = season.stats[b.id] || EMPTY_STATS
+      // Higher is better; ties fall back to the other contribution numbers, then shirt number.
+      return (
+        sb[sortBy] - sa[sortBy] ||
+        sb.contributions - sa.contributions ||
+        sb.goals - sa.goals ||
+        sb.matches - sa.matches ||
+        a.shirtNumber - b.shirtNumber
+      )
+    })
+  }, [players, season, searchTerm, onlyPlayed, sortBy])
+
+  const highlights = useMemo(() => {
+    const rows = players
+      .map((player) => ({ player, stats: season.stats[player.id] }))
+      .filter((row): row is { player: IPlayer; stats: PlayerSeasonStats } => !!row.stats && row.stats.matches > 0)
+    const best = (value: (s: PlayerSeasonStats) => number, eligible: (s: PlayerSeasonStats) => boolean = () => true) =>
+      rows
+        .filter((r) => eligible(r.stats) && value(r.stats) > 0)
+        .sort((a, b) => value(b.stats) - value(a.stats) || b.stats.matches - a.stats.matches)[0]
+    // Per-match rate needs a minimum sample, otherwise 1 goal in 1 match tops the list.
+    const minMatches = Math.max(3, Math.round(season.teamMatches * 0.3))
+    return [
+      { label: 'Top scorer', row: best((s) => s.goals), value: (s: PlayerSeasonStats) => `${s.goals} goals` },
+      { label: 'Top assists', row: best((s) => s.assists), value: (s: PlayerSeasonStats) => `${s.assists} assists` },
+      { label: 'Most appearances', row: best((s) => s.matches), value: (s: PlayerSeasonStats) => `${s.matches} matches` },
+      {
+        label: `Best G+A / match (min ${minMatches})`,
+        row: best((s) => s.contributionsPerMatch, (s) => s.matches >= minMatches),
+        value: (s: PlayerSeasonStats) => `${s.contributionsPerMatch.toFixed(2)} per match`,
+      },
+    ]
+  }, [players, season])
 
   const clearFilters = () => {
-    setFilterPosition('')
-    setFilterDevRole('')
+    setSortBy('default')
     setSearchTerm('')
+    setOnlyPlayed(false)
   }
 
   return (
     <div className="min-h-screen bg-cyber-dark text-cyber-light-gray">
       <Navbar />
 
-      {/* Header Section */}
-      <section className="py-16 bg-cyber-darker/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-12">
-            <h1 className="text-4xl md:text-6xl font-bold font-mono text-neon-green mb-4">
-              <span className="text-cyber-gray">// </span>SQUAD_MEMBERS
-            </h1>
-            <p className="text-xl text-cyber-gray font-mono">
-              Team.getPlayers().filter(player =&gt; player.isActive)
-            </p>
-          </div>
+      <PageHeader title="SQUAD_MEMBERS" command={`getPlayers({ year: ${year === 'all' ? 'null' : year} })`} />
 
-          {/* Terminal Command */}
-          <div className="max-w-4xl mx-auto mb-8">
-            <div className="code-block rounded-lg p-6">
-              <div className="flex items-center mb-4 pb-2 border-b border-neon-green/20">
-                <div className="flex space-x-2">
-                  <div className="w-3 h-3 bg-red-500 rounded-full"></div>
-                  <div className="w-3 h-3 bg-yellow-500 rounded-full"></div>
-                  <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                </div>
-                <span className="ml-4 text-sm text-cyber-gray font-mono">
-                  squad-manager — fc-coder@localhost
+      {/* Year + season summary */}
+      <section className="py-6 bg-cyber-dark/50 border-t border-neon-green/20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <YearSelect years={years} value={year} onChange={setYear} />
+
+          {!loading && !error && (
+            <>
+              <div className="font-mono text-sm text-cyber-gray flex flex-wrap gap-x-6 gap-y-1">
+                <span>
+                  <span className="text-neon-blue">{periodLabel}:</span> {season.teamMatches} matches
+                </span>
+                <span>
+                  <span className="text-neon-green">W{season.wins}</span>{' '}
+                  <span className="text-neon-orange">D{season.draws}</span>{' '}
+                  <span className="text-red-400">L{season.losses}</span>
+                </span>
+                <span>
+                  GF {season.goalsFor} / GA {season.goalsAgainst}
                 </span>
               </div>
-              
-              <TerminalCommand
-                command="npm run get-squad --active"
-                response={`✅ Fetching active squad members...\n📊 Found ${players.length} active players\n🎯 Ready to display squad data`}
-              />
-            </div>
-          </div>
+
+              {season.teamMatches > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {highlights.map(({ label, row, value }) => (
+                    <div key={label} className="code-block rounded-lg p-4">
+                      <div className="text-[11px] uppercase tracking-wider font-mono text-cyber-gray">{label}</div>
+                      {row ? (
+                        <>
+                          <div className="mt-1 font-mono font-bold text-neon-green truncate">{row.player.name}</div>
+                          <div className="font-mono text-sm text-neon-orange">{value(row.stats)}</div>
+                        </>
+                      ) : (
+                        <div className="mt-1 font-mono text-sm text-cyber-gray">No data</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </section>
 
-      {/* Filters Section */}
-      <section className="py-8 bg-cyber-dark/50 border-y border-neon-green/20">
+      {/* Filters */}
+      <section className="py-6 bg-cyber-dark/50 border-y border-neon-green/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col lg:flex-row items-center space-y-4 lg:space-y-0 lg:space-x-6">
-            {/* Search */}
-            <div className="flex-1 max-w-md">
-              <label className="block text-sm font-mono text-cyber-gray mb-2">
-                <span className="text-neon-blue">search:</span>
-              </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] gap-4 items-end">
+            <label className="block">
+              <span className="block text-sm font-mono text-neon-blue mb-1">search:</span>
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search players or dev roles..."
-                className="w-full px-4 py-2 bg-cyber-darker border border-neon-green/30 rounded font-mono text-cyber-light-gray focus:border-neon-green focus:outline-none"
+                placeholder="Name or dev role"
+                className={inputClass}
               />
-            </div>
-
-            {/* Position Filter */}
-            <div className="min-w-[200px]">
-              <label className="block text-sm font-mono text-cyber-gray mb-2">
-                <span className="text-neon-blue">position:</span>
-              </label>
-              <select
-                value={filterPosition}
-                onChange={(e) => setFilterPosition(e.target.value)}
-                className="w-full px-4 py-2 bg-cyber-darker border border-neon-green/30 rounded font-mono text-cyber-light-gray focus:border-neon-green focus:outline-none"
-              >
-                <option value="">All Positions</option>
-                {positions.map(position => (
-                  <option key={position} value={position}>{position}</option>
+            </label>
+            <label className="block">
+              <span className="block text-sm font-mono text-neon-blue mb-1">sortBy:</span>
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} className={inputClass}>
+                {SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
-            </div>
-
-            {/* Dev Role Filter */}
-            <div className="min-w-[200px]">
-              <label className="block text-sm font-mono text-cyber-gray mb-2">
-                <span className="text-neon-blue">devRole:</span>
-              </label>
-              <select
-                value={filterDevRole}
-                onChange={(e) => setFilterDevRole(e.target.value)}
-                className="w-full px-4 py-2 bg-cyber-darker border border-neon-green/30 rounded font-mono text-cyber-light-gray focus:border-neon-green focus:outline-none"
-              >
-                <option value="">All Roles</option>
-                {devRoles.map(role => (
-                  <option key={role} value={role}>{role}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Sort By */}
-            <div className="min-w-[250px]">
-              <label className="block text-sm font-mono text-cyber-gray mb-2">
-                <span className="text-neon-blue">sortBy:</span>
-              </label>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="w-full px-4 py-2 bg-cyber-darker border border-neon-green/30 rounded font-mono text-cyber-light-gray focus:border-neon-green focus:outline-none"
-              >
-                <option value="shirtNumber">Shirt Number (Low to High)</option>
-                <option value="goals">Goals (High to Low)</option>
-                <option value="assists">Assists (High to Low)</option>
-              </select>
-            </div>
-
-            {/* Clear Filters */}
+            </label>
             <button
               onClick={clearFilters}
-              className="px-6 py-2 bg-neon-green/20 text-neon-green border border-neon-green/30 rounded font-mono hover:bg-neon-green hover:text-cyber-dark transition-all duration-300"
+              className="px-5 py-2 bg-neon-green/20 text-neon-green border border-neon-green/30 rounded font-mono text-sm hover:bg-neon-green hover:text-cyber-dark transition-all duration-300"
             >
               clear()
             </button>
           </div>
+          <label className="mt-4 inline-flex items-center gap-2 font-mono text-sm text-cyber-gray cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyPlayed}
+              onChange={(e) => setOnlyPlayed(e.target.checked)}
+              className="accent-[#64ffda]"
+            />
+            Only players who played in this period
+          </label>
         </div>
       </section>
 
-      {/* Players Grid */}
-      <section className="py-16">
+      {/* Players grid */}
+      <section className="py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {loading ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto">
-                <div className="font-mono text-cyber-gray">
-                  Loading squad data<span className="animate-pulse">...</span>
-                </div>
-              </div>
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center font-mono text-cyber-gray">
+              Loading squad data<span className="animate-pulse">...</span>
             </div>
           ) : error ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto border-red-500/50">
-                <div className="font-mono text-red-400">
-                  Error: {error}
-                </div>
-                <button 
-                  onClick={fetchPlayers}
-                  className="mt-4 px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded font-mono hover:bg-red-500 hover:text-white transition-all duration-300"
-                >
-                  retry()
-                </button>
-              </div>
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center border-red-500/50">
+              <div className="font-mono text-red-400">Error: {error}</div>
+              <button
+                onClick={fetchData}
+                className="mt-4 px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded font-mono hover:bg-red-500 hover:text-white transition-all duration-300"
+              >
+                retry()
+              </button>
             </div>
-          ) : sortedPlayers.length === 0 ? (
-            <div className="text-center">
-              <div className="code-block rounded-lg p-8 max-w-md mx-auto">
-                <div className="font-mono text-cyber-gray">
-                  No players found matching your criteria
-                </div>
-                <button 
-                  onClick={clearFilters}
-                  className="mt-4 px-4 py-2 bg-neon-green/20 text-neon-green border border-neon-green/30 rounded font-mono hover:bg-neon-green hover:text-cyber-dark transition-all duration-300"
-                >
-                  clearFilters()
-                </button>
-              </div>
+          ) : visiblePlayers.length === 0 ? (
+            <div className="code-block rounded-lg p-8 max-w-md mx-auto text-center">
+              <div className="font-mono text-cyber-gray">No players match your criteria</div>
+              <button
+                onClick={clearFilters}
+                className="mt-4 px-4 py-2 bg-neon-green/20 text-neon-green border border-neon-green/30 rounded font-mono hover:bg-neon-green hover:text-cyber-dark transition-all duration-300"
+              >
+                clearFilters()
+              </button>
             </div>
           ) : (
             <>
-              {/* Results Counter */}
-              <div className="mb-8 text-center">
-                <p className="font-mono text-cyber-gray">
-                  <span className="text-neon-blue">results:</span> {sortedPlayers.length} 
-                  <span className="text-cyber-gray"> / </span>
-                  <span className="text-neon-green">{players.length}</span> players
-                </p>
-              </div>
-
-              {/* Players Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {sortedPlayers.map((player) => (
-                  <PlayerCard key={String(player.id)} player={player} />
+              <p className="mb-6 font-mono text-sm text-cyber-gray">
+                <span className="text-neon-blue">results:</span> {visiblePlayers.length}
+                <span> / </span>
+                <span className="text-neon-green">{players.length}</span> players
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                {visiblePlayers.map((player, index) => (
+                  <PlayerCard
+                    key={String(player.id)}
+                    player={player}
+                    stats={statsOf(player)}
+                    periodLabel={periodLabel}
+                    rank={sortBy === 'default' || sortBy === 'shirtNumber' || statsOf(player)[sortBy] === 0 ? undefined : index + 1}
+                  />
                 ))}
               </div>
             </>

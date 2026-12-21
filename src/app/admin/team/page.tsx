@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import Navbar from '@/components/Navbar'
 import { ITeam } from '@/models/Team'
+import TimelineEditor from '@/components/admin/TimelineEditor'
 import { useAuth } from '@/contexts/AuthContext'
 
 export default function AdminTeamPage() {
@@ -251,6 +252,10 @@ export default function AdminTeamPage() {
               </div>
             )}
 
+            {/* Journey timeline (photos per year / period) */}
+            {!showEditForm && teamInfo && (
+              <TimelineEditor initial={teamInfo.timeline || []} />
+            )}
             {/* Edit Form */}
             {showEditForm && (
               <div className="code-block rounded-lg p-6">
